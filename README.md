@@ -95,7 +95,7 @@ Les messages de chaque version sont détaillés dans son organigramme.
 
 | Version | Description | État |
 |---------|-------------|------|
-| V0  | Le client (joueur 1) joue contre le serveur (joueur 2). Grille de tir seule, pas de règles ni de fin de partie. Le serveur ne s'arrête jamais. | À faire |
+| V0  | Le client (joueur 1) joue contre le serveur (joueur 2). Grille de tir seule, pas de règles ni de fin de partie. Le serveur ne s'arrête jamais. | Terminée |
 | V1  | Règles de la bataille navale : grille des bateaux + grille des tirs, fin de partie, messages `continue`, `1wins`, `2wins`. | À faire |
 | V2  | Deux clients joueurs, le serveur est l'arbitre (1er connecté = joueur 1, 2e = joueur 2). | À faire |
 | V3  | V2 + clients supplémentaires spectateurs (observent sans jouer). | À faire |
@@ -119,3 +119,16 @@ Les messages de chaque version sont détaillés dans son organigramme.
 - `BNN_client_Vx.c` et `BNN_serveur_Vx.c`, commentés
 
 Dépôt sur Moodle au plus tard le mardi 15 décembre à 13h.
+
+## Tests réalisés
+
+### V0
+- Compilation sans avertissement (`-Wall -Wextra`) du client et du serveur.
+- Partie normale : envoi de cases, affichage des grilles, réponse aléatoire du serveur.
+- Saisies invalides (`Z9`, `A11`) et cases déjà jouées refusées.
+- Déconnexion du client : le serveur ferme `socketDialogue` et attend un nouveau client.
+- Déconnexion du serveur : le client l'indique et se termine proprement.
+- Deuxième client pendant une partie : mis en attente jusqu'à la fin de la première.
+- Tests avec netcat en faux client et en faux serveur.
+- Cas d'erreur : arguments manquants, port ou IP invalides, serveur absent.
+- Valgrind : 0 erreur, aucune fuite mémoire.
