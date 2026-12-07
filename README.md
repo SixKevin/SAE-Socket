@@ -61,8 +61,8 @@ Remplacer `V0` par la version voulue (`V1`, `V2`, `V3`, `V4`, `V34`).
 Ouvrir un terminal par programme (serveur d'abord).
 
 ```bash
-# Terminal 1 : serveur (port d'écoute)
-./serveur_V0 5000
+# Terminal 1 : serveur (écoute sur le port 5000, défini par PORT dans le code)
+./serveur_V0
 
 # Terminal 2 : client (adresse IP du serveur, port)
 ./client_V0 127.0.0.1 5000
@@ -84,7 +84,12 @@ valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes ./client_V0
 
 ## Protocole de communication
 
-À définir en V0.
+- Connexion TCP (AF_INET, SOCK_STREAM), sur le modèle des exemples Moodle (docs/).
+Le serveur écoute sur le port 5000 (#define PORT 5000) ; le client reçoit l'adresse IP et le port en arguments.
+Chaque message est une chaîne de texte terminée par \n (256 octets maximum, LG_MESSAGE).
+Envoi : boucle sur send() jusqu'à ce que tous les octets soient envoyés (option MSG_NOSIGNAL pour que le serveur ne s'arrête pas si un client se déconnecte).
+Réception : lecture octet par octet jusqu'au \n. Si recv() renvoie 0, l'autre programme s'est déconnecté ; s'il renvoie -1, c'est une erreur.
+Les messages de chaque version sont détaillés dans son organigramme.
 
 ## Fonctionnement des versions
 
