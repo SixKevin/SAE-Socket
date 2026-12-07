@@ -1,0 +1,16 @@
+a.out
+*.out
+client
+serveur
+client_V*
+serveur_V*
+*.o
+core
+core.*
+vgcore.*
+*.log
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
