@@ -1,2 +1,116 @@
-# SAE-Socket
-SAE Socket dans le cadre de notre deuxieme année de BUT INFORMATIQUE à calais. 
+# BNN — Bataille Navale Net
+
+SAÉ 3.01 C3 — Communications client/serveur par sockets TCP/IP
+BUT Informatique, semestre 3 — IUTLCO
+
+**Groupe :** Nolan, Gabin, Kevin, Gabriel
+
+## Présentation
+
+Jeu de bataille navale en réseau, développé en **langage C** sous Linux, avec
+l'API sockets (TCP, `AF_INET`, `SOCK_STREAM`), sans bibliothèque réseau de haut niveau.
+Le projet est découpé en versions successives (V0 → V4, puis V34).
+
+## Organisation du dépôt
+
+```
+SAE-Socket/
+├── V0/    BNN_client_V0.c   BNN_serveur_V0.c   organigramme_V0.dot / .pdf
+├── V1/    BNN_client_V1.c   BNN_serveur_V1.c   organigramme_V1.dot / .pdf
+├── V2/    BNN_client_V2.c   BNN_serveur_V2.c   organigramme_V2.dot / .pdf
+├── V3/    BNN_client_V3.c   BNN_serveur_V3.c   organigramme_V3.dot / .pdf
+├── V4/    BNN_client_V4.c   BNN_serveur_V4.c   organigramme_V4.dot / .pdf
+├── V34/   BNN_client_V34.c  BNN_serveur_V34.c  organigramme_V34.dot / .pdf
+├── docs/  documents de référence (énoncé, cours)
+├── README.md
+└── .gitignore
+```
+
+- Chaque version est dans son propre dossier ; les fichiers d'une version
+  précédente ne sont jamais modifiés (on duplique pour commencer la suivante).
+- Le `.dot` est la source Graphviz de l'organigramme, le `.pdf` le livrable.
+- Les exécutables ne sont pas versionnés (voir `.gitignore`).
+
+## Prérequis
+
+- Ubuntu (22.04 ou 24.04)
+- gcc, make (paquet `build-essential`), gdb, git, valgrind, graphviz,
+  netcat, pages de manuel (`manpages-dev`, `manpages-posix-dev`)
+
+## Installation
+
+```bash
+sudo apt update
+sudo apt install -y build-essential gdb git valgrind graphviz netcat-openbsd manpages-dev manpages-posix-dev
+git clone https://github.com/SixKevin/SAE-Socket.git
+cd SAE-Socket
+```
+
+## Compilation (exemple V0)
+
+```bash
+cd V0
+gcc -Wall -Wextra -g BNN_serveur_V0.c -o serveur_V0
+gcc -Wall -Wextra -g BNN_client_V0.c  -o client_V0
+```
+
+Remplacer `V0` par la version voulue (`V1`, `V2`, `V3`, `V4`, `V34`).
+
+## Lancement
+
+Ouvrir un terminal par programme (serveur d'abord).
+
+```bash
+# Terminal 1 : serveur (port d'écoute)
+./serveur_V0 5000
+
+# Terminal 2 : client (adresse IP du serveur, port)
+./client_V0 127.0.0.1 5000
+```
+
+Les arguments exacts sont précisés pour chaque version ci-dessous.
+
+## Génération des organigrammes
+
+```bash
+dot -Tpdf organigramme_V0.dot -o organigramme_V0.pdf
+```
+
+## Vérification mémoire
+
+```bash
+valgrind --leak-check=full --show-leak-kinds=all --track-origins=yes ./client_V0 127.0.0.1 5000
+```
+
+## Protocole de communication
+
+À définir en V0.
+
+## Fonctionnement des versions
+
+| Version | Description | État |
+|---------|-------------|------|
+| V0  | Le client (joueur 1) joue contre le serveur (joueur 2). Grille de tir seule, pas de règles ni de fin de partie. Le serveur ne s'arrête jamais. | À faire |
+| V1  | Règles de la bataille navale : grille des bateaux + grille des tirs, fin de partie, messages `continue`, `1wins`, `2wins`. | À faire |
+| V2  | Deux clients joueurs, le serveur est l'arbitre (1er connecté = joueur 1, 2e = joueur 2). | À faire |
+| V3  | V2 + clients supplémentaires spectateurs (observent sans jouer). | À faire |
+| V4  | V2 + plusieurs parties simultanées sur le même serveur. | À faire |
+| V34 | Fusion V3 + V4. | À faire |
+
+## Travail en équipe (rotation par jalons)
+
+| Version | Jalon 1 : organigramme | Jalon 2 : client | Jalon 3 : serveur | Jalon 4 : tests |
+|---------|------------------------|------------------|-------------------|-----------------|
+| V0  | Nolan | Gabin | Kevin | Gabriel |
+| V1  | Gabin | Kevin | Gabriel | Nolan |
+| V2  | Kevin | Gabriel | Nolan | Gabin |
+| V3  | Gabriel | Nolan | Gabin | Kevin |
+| V4  | Nolan | Gabin | Kevin | Gabriel |
+| V34 | Gabin | Kevin | Gabriel | Nolan |
+
+## Livrables (par version)
+
+- `organigramme_Vx.pdf` : organigramme des communications client/serveur
+- `BNN_client_Vx.c` et `BNN_serveur_Vx.c`, commentés
+
+Dépôt sur Moodle au plus tard le mardi 15 décembre à 13h.
