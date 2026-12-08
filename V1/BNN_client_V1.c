@@ -9,19 +9,18 @@
  *   2. place ses bateaux (manuellement ou au hasard) ;
  *   3. boucle de jeu :
  *        - si tous ses bateaux sont coulés : envoie "2wins" (le serveur a gagné) et s'arrête,
- *        - sinon saisit une case, l'envoie, la coche dans sa grille des tirs,
- *        - attend la réponse du serveur :
+ *        - sinon saisit une case, l'envoie et attend le résultat "hit" ou "miss",
+ *        - met à jour sa grille des tirs, puis attend la réponse du serveur :
  *            "1wins"       -> le client a gagné, fin ;
  *            "continue E3" -> le serveur a tiré en E3 : on met à jour la grille des bateaux.
  *
  * Deux grilles :
  *   grille des bateaux : . = eau, B = bateau, X = bateau touché, o = tir adverse dans l'eau
- *   grille des tirs    : . = pas encore tiré, X = case déjà tirée
- *   (l'énoncé ne prévoit pas de message "touché"/"à l'eau" : la grille des tirs
- *    montre seulement les cases jouées)
+ *   grille des tirs    : . = pas encore tiré, X = bateau touché, o = tir dans l'eau
  *
  * Protocole : messages texte terminés par '\n'
- *   S -> C : "start"   puis   "continue E3" ou "1wins"
+ *   S -> C : "start", puis pour chaque tir du client "hit" ou "miss",
+ *            puis "continue E3" ou "1wins"
  *   C -> S : une case, ex. "B7"   ou   "2wins"
  *
  * Compilation : gcc -Wall -Wextra -g BNN_client_V1.c -o client_V1
@@ -50,6 +49,8 @@
 #define RATE       'o'
 #define NON_TIRE   '.'
 #define TIRE       'X'
+#define RESULTAT_TOUCHE "hit"
+#define RESULTAT_RATE   "miss"
 
 /* Flotte : MODE_DEMO = 0 -> règles Wikipédia, MODE_DEMO = 1 -> 2 petits bateaux */
 #ifndef MODE_DEMO
@@ -197,7 +198,7 @@ void afficher_grilles(char bateaux[TAILLE][TAILLE], char tirs[TAILLE][TAILLE])
             printf("%c ", tirs[ligne][colonne]);
         printf("\n");
     }
-    printf("\n");
+    printf("\nMes tirs : X = bateau touché, o = tir dans l'eau.\n\n");
 }
 
 /*
@@ -427,11 +428,29 @@ void jouer(int descripteurSocket, char bateaux[TAILLE][TAILLE], char tirs[TAILLE
         if (envoyer_message(descripteurSocket, caseChoisie) == -1)
             return;
 
-        /* 3. Mise à jour de la grille des tirs */
-        tirs[ligne][colonne] = TIRE;
+        /* 3. Résultat du tir sur la flotte du serveur */
+        printf("Attente du résultat du tir...\n");
+        retour = recevoir_message(descripteurSocket, messageRecu, LG_MESSAGE);
+        if (retour == 0) {
+            printf("Le serveur s'est déconnecté.\n");
+            return;
+        }
+        if (retour == -1)
+            return;
+
+        if (strcmp(messageRecu, RESULTAT_TOUCHE) == 0) {
+            tirs[ligne][colonne] = TIRE;
+            printf("Votre tir en %s : TOUCHÉ !\n", caseChoisie);
+        } else if (strcmp(messageRecu, RESULTAT_RATE) == 0) {
+            tirs[ligne][colonne] = RATE;
+            printf("Votre tir en %s : à l'eau.\n", caseChoisie);
+        } else {
+            fprintf(stderr, "Résultat de tir inattendu du serveur : \"%s\"\n", messageRecu);
+            return;
+        }
         afficher_grilles(bateaux, tirs);
 
-        /* 4. Réponse du serveur */
+        /* 4. Réponse de jeu du serveur */
         printf("Attente de la réponse du serveur...\n");
         retour = recevoir_message(descripteurSocket, messageRecu, LG_MESSAGE);
         if (retour == 0) {

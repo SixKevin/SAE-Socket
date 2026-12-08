@@ -11,9 +11,11 @@
  *        - attend un message du client :
  *            "2wins" -> le serveur a gagné, fin de la partie ;
  *            une case -> la coche dans sa grille des bateaux ;
+ *        - indique au client si son tir a touché ("hit") ou raté ("miss"),
  *        - si tous ses bateaux sont coulés : message = "1wins" (le client a gagné),
  *          sinon il tire une case au hasard : message = "continue E3" ;
- *        - envoie le message ; si c'était "1wins", la partie est finie ;
+ *        - envoie le résultat du tir puis "continue <case>" ou "1wins" ;
+ *          si c'était "1wins", la partie est finie ;
  *   4. en fin de partie ou si le client se déconnecte : close(socketDialogue)
  *      puis retour à l'attente d'un client. Le serveur ne s'arrête jamais.
  *
@@ -22,7 +24,8 @@
  *   grille des tirs    : . = pas encore tiré, X = case déjà tirée
  *
  * Protocole : messages texte terminés par '\n'
- *   S -> C : "start"   puis   "continue E3" ou "1wins"
+ *   S -> C : "start", puis pour chaque tir du client "hit" ou "miss",
+ *            puis "continue E3" ou "1wins"
  *   C -> S : une case, ex. "B7"   ou   "2wins"
  *
  * Compilation : gcc -Wall -Wextra -g BNN_serveur_V1.c -o serveur_V1
@@ -53,6 +56,8 @@
 #define RATE       'o'
 #define NON_TIRE   '.'
 #define TIRE       'X'
+#define RESULTAT_TOUCHE "hit"
+#define RESULTAT_RATE   "miss"
 
 /* Flotte : MODE_DEMO = 0 -> règles Wikipédia, MODE_DEMO = 1 -> 2 petits bateaux */
 #ifndef MODE_DEMO
@@ -346,7 +351,7 @@ void gerer_client(int socketDialogue)
     char messageRecu[LG_MESSAGE];
     char messageAEnvoyer[LG_MESSAGE];
     char caseTiree[LG_CASE];
-    int ligne, colonne, retour;
+    int ligne, colonne, retour, tirTouche;
 
     if (envoyer_message(socketDialogue, "start") == -1)
         return;
@@ -379,10 +384,15 @@ void gerer_client(int socketDialogue)
             fprintf(stderr, "Message invalide du client : \"%s\"\n", messageRecu);
             return;
         }
-        if (recevoir_tir(bateaux, ligne, colonne))
+        tirTouche = recevoir_tir(bateaux, ligne, colonne);
+        if (tirTouche)
             printf("Le client a tiré en %s : touché.\n", messageRecu);
         else
             printf("Le client a tiré en %s : à l'eau.\n", messageRecu);
+
+        /* Le client met à jour sa grille de tirs avant le prochain message de jeu. */
+        if (envoyer_message(socketDialogue, tirTouche ? RESULTAT_TOUCHE : RESULTAT_RATE) == -1)
+            return;
 
         /* 4. Préparation du message : "1wins" ou "continue <case>" */
         if (cases_bateau_restantes(bateaux) == 0) {

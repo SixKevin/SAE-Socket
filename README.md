@@ -103,11 +103,12 @@ Les messages de chaque version sont détaillés dans son organigramme.
 | Version | Serveur → client | Client → serveur |
 |---------|------------------|------------------|
 | V0 | `start`, puis une case (`E3`) | une case (`B7`) |
-| V1 | `start`, puis `continue E3` ou `1wins` | une case (`B7`) ou `2wins` |
+| V1 | `start`, puis `hit`/`miss`, puis `continue E3` ou `1wins` | une case (`B7`) ou `2wins` |
 
-En V1, le perdant annonce la victoire de l'autre : le client envoie `2wins`
-quand tous ses bateaux sont coulés, le serveur envoie `1wins` dans le même cas.
-Il n'y a pas de message « touché » / « à l'eau » (non prévu par l'énoncé).
+En V1, après chaque tir du client, le serveur indique `hit` ou `miss` pour
+mettre à jour sa grille des tirs. Il envoie ensuite `continue E3` avec son
+propre tir, ou `1wins` si la flotte du serveur est coulée. Le client envoie
+`2wins` quand tous ses bateaux sont coulés.
 
 ## Fonctionnement des versions
 
@@ -162,4 +163,5 @@ Dépôt sur Moodle au plus tard le mardi 15 décembre à 13h.
 - Déconnexion du serveur ou message inattendu : le client l'indique et se termine proprement.
 - Deuxième client pendant une partie : mis en attente, il joue quand la première partie est finie.
 - Tests avec netcat en faux client : case invalide (`Z9`) refusée, `2wins` envoyé directement accepté.
+- Résultat des tirs du client (`hit`/`miss`) envoyé par le serveur et affiché sur la grille des tirs.
 - Valgrind (client et serveur) : 0 erreur, aucune fuite mémoire (seul le tampon de `printf` reste « still reachable » côté serveur, arrêté par Ctrl+C).
