@@ -77,7 +77,21 @@ Ouvrir un terminal par programme (serveur d'abord).
 ./client_V0 127.0.0.1 5000
 ```
 
-Les arguments exacts sont précisés pour chaque version ci-dessous.
+À partir de la V2, il faut **deux clients** : le 1er connecté est le joueur 1
+(il commence), le 2e est le joueur 2. Le serveur V2 ne connaît pas les bateaux,
+il se compile donc sans `-DMODE_DEMO` ; seuls les deux clients doivent être
+compilés dans le même mode.
+
+```bash
+# Terminal 1 : serveur arbitre
+./serveur_V2
+
+# Terminaux 2 et 3 : joueur 1 puis joueur 2
+./client_V2 127.0.0.1 5000
+./client_V2 127.0.0.1 5000
+```
+
+Après chaque `git pull`, recompiler avant de relancer (sinon l'ancien exécutable tourne encore).
 
 ## Organigrammes
 
@@ -104,11 +118,24 @@ Les messages de chaque version sont détaillés dans son organigramme.
 |---------|------------------|------------------|
 | V0 | `start`, puis une case (`E3`) | une case (`B7`) |
 | V1 | `start`, puis `hit`/`miss`, puis `continue E3` ou `1wins` | une case (`B7`) ou `2wins` |
+| V2 | `joueur 1` ou `joueur 2`, `start`, puis `hit`/`miss` et `continue B7` ou `Xwins` relayés depuis l'adversaire | `hit`/`miss` (résultat du tir adverse), puis une case (`B7`) ou `Xwins` |
 
 En V1, après chaque tir du client, le serveur indique `hit` ou `miss` pour
 mettre à jour sa grille des tirs. Il envoie ensuite `continue E3` avec son
 propre tir, ou `1wins` si la flotte du serveur est coulée. Le client envoie
 `2wins` quand tous ses bateaux sont coulés.
+
+En V2, les deux joueurs sont des clients identiques et le serveur est l'arbitre :
+- le tireur envoie une case ; le serveur la transmet à l'autre sous la forme `continue B7` ;
+- le défenseur renvoie `hit` ou `miss`, que le serveur transmet **aussitôt** au tireur ;
+- le défenseur joue ensuite sa case, ou envoie `Xwins` (X = numéro de l'adversaire)
+  s'il n'a plus de bateaux ; le serveur relaie ce message au gagnant.
+
+Le serveur contrôle le tour (il n'écoute que le joueur attendu) et le format des
+messages. Une case invalide ou déjà jouée, un résultat autre que `hit`/`miss` ou un
+faux `wins` est une triche : le serveur envoie la victoire de l'adversaire aux deux
+joueurs. Si un joueur se déconnecte, l'autre gagne. Le serveur ne connaît pas les
+bateaux : il ne peut pas vérifier qu'un `hit`/`miss` est vrai.
 
 ## Fonctionnement des versions
 
@@ -116,7 +143,7 @@ propre tir, ou `1wins` si la flotte du serveur est coulée. Le client envoie
 |---------|-------------|------|
 | V0  | Le client (joueur 1) joue contre le serveur (joueur 2). Grille de tir seule, pas de règles ni de fin de partie. Le serveur ne s'arrête jamais. | Terminée |
 | V1  | Règles de la bataille navale : grille des bateaux + grille des tirs, fin de partie, messages `continue`, `1wins`, `2wins`. Placement manuel ou aléatoire côté client, aléatoire côté serveur. | Terminée |
-| V2  | Deux clients joueurs, le serveur est l'arbitre (1er connecté = joueur 1, 2e = joueur 2). | À faire |
+| V2  | Deux clients joueurs, le serveur est l'arbitre (1er connecté = joueur 1, 2e = joueur 2). Résultats `hit`/`miss` relayés, triche et déconnexion détectées. | Terminée |
 | V3  | V2 + clients supplémentaires spectateurs (observent sans jouer). | À faire |
 | V4  | V2 + plusieurs parties simultanées sur le même serveur. | À faire |
 | V34 | Fusion V3 + V4. | À faire |
@@ -165,3 +192,15 @@ Dépôt sur Moodle au plus tard le mardi 15 décembre à 13h.
 - Tests avec netcat en faux client : case invalide (`Z9`) refusée, `2wins` envoyé directement accepté.
 - Résultat des tirs du client (`hit`/`miss`) envoyé par le serveur et affiché sur la grille des tirs.
 - Valgrind (client et serveur) : 0 erreur, aucune fuite mémoire (seul le tampon de `printf` reste « still reachable » côté serveur, arrêté par Ctrl+C).
+
+### V2
+- Compilation sans avertissement (`-Wall -Wextra`) des deux programmes ; clients en mode normal et en mode démo.
+- Parties complètes entre deux clients, en mode démo et en mode normal : victoires du joueur 1 (`1wins`) et du joueur 2 (`2wins`).
+- Cohérence des résultats : en mode normal, le gagnant reçoit 17 `hit` (toute la flotte adverse).
+- Le résultat `hit`/`miss` arrive au tireur immédiatement, sans attendre que l'adversaire ait joué.
+- Plusieurs parties d'affilée : le serveur ferme les 2 sockets et attend 2 nouveaux joueurs.
+- 3e client pendant une partie : mis en attente, il devient le joueur 1 de la partie suivante.
+- Triche (faux client Python) : case invalide (`Z9`, `K42`), case déjà jouée, faux `1wins`, résultat invalide (`bof`) → l'adversaire gagne, les deux joueurs reçoivent `Xwins`.
+- Abandon honnête (`2wins` envoyé par le joueur 1) relayé au joueur 2.
+- Déconnexion d'un joueur (avant ou après son résultat) : l'autre reçoit sa victoire.
+- Valgrind (deux clients et serveur) : 0 erreur, aucune fuite mémoire (seul le tampon de `printf` reste « still reachable » côté serveur, arrêté par Ctrl+C).
