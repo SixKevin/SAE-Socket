@@ -15,12 +15,12 @@ Le projet est découpé en versions successives (V0 → V4, puis V34).
 
 ```
 SAE-Socket/
-├── V0/    BNN_client_V0.c   BNN_serveur_V0.c   organigramme_V0.dot / .pdf
-├── V1/    BNN_client_V1.c   BNN_serveur_V1.c   organigramme_V1.dot / .pdf
-├── V2/    BNN_client_V2.c   BNN_serveur_V2.c   organigramme_V2.dot / .pdf
-├── V3/    BNN_client_V3.c   BNN_serveur_V3.c   organigramme_V3.dot / .pdf
-├── V4/    BNN_client_V4.c   BNN_serveur_V4.c   organigramme_V4.dot / .pdf
-├── V34/   BNN_client_V34.c  BNN_serveur_V34.c  organigramme_V34.dot / .pdf
+├── V0/    BNN_client_V0.c   BNN_serveur_V0.c   organigramme_V0.drawio / .pdf
+├── V1/    BNN_client_V1.c   BNN_serveur_V1.c   organigramme_V1.drawio / .pdf
+├── V2/    BNN_client_V2.c   BNN_serveur_V2.c   organigramme_V2.drawio / .pdf
+├── V3/    BNN_client_V3.c   BNN_serveur_V3.c   organigramme_V3.drawio / .pdf
+├── V4/    BNN_client_V4.c   BNN_serveur_V4.c   organigramme_V4.drawio / .pdf
+├── V34/   BNN_client_V34.c  BNN_serveur_V34.c  organigramme_V34.drawio / .pdf
 ├── docs/  documents de référence (énoncé, cours)
 ├── README.md
 └── .gitignore
@@ -28,20 +28,20 @@ SAE-Socket/
 
 - Chaque version est dans son propre dossier ; les fichiers d'une version
   précédente ne sont jamais modifiés (on duplique pour commencer la suivante).
-- Le `.dot` est la source Graphviz de l'organigramme, le `.pdf` le livrable.
+- Le `.drawio` est la source de l'organigramme (app.diagrams.net), le `.pdf` le livrable.
 - Les exécutables ne sont pas versionnés (voir `.gitignore`).
 
 ## Prérequis
 
 - Ubuntu (22.04 ou 24.04)
-- gcc, make (paquet `build-essential`), gdb, git, valgrind, graphviz,
+- gcc, make (paquet `build-essential`), gdb, git, valgrind,
   netcat, pages de manuel (`manpages-dev`, `manpages-posix-dev`)
 
 ## Installation
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential gdb git valgrind graphviz netcat-openbsd manpages-dev manpages-posix-dev
+sudo apt install -y build-essential gdb git valgrind netcat-openbsd manpages-dev manpages-posix-dev
 git clone https://github.com/SixKevin/SAE-Socket.git
 cd SAE-Socket
 ```
@@ -55,6 +55,15 @@ gcc -Wall -Wextra -g BNN_client_V0.c  -o client_V0
 ```
 
 Remplacer `V0` par la version voulue (`V1`, `V2`, `V3`, `V4`, `V34`).
+
+À partir de la V1, le **mode démo** (`-DMODE_DEMO=1`) remplace la flotte complète
+(5, 4, 3, 3, 2) par 2 petits bateaux (3, 2) pour des parties courtes.
+Le client et le serveur doivent être compilés dans le même mode.
+
+```bash
+gcc -Wall -Wextra -g -DMODE_DEMO=1 BNN_serveur_V1.c -o serveur_V1
+gcc -Wall -Wextra -g -DMODE_DEMO=1 BNN_client_V1.c  -o client_V1
+```
 
 ## Lancement
 
@@ -70,11 +79,11 @@ Ouvrir un terminal par programme (serveur d'abord).
 
 Les arguments exacts sont précisés pour chaque version ci-dessous.
 
-## Génération des organigrammes
+## Organigrammes
 
-```bash
-dot -Tpdf organigramme_V0.dot -o organigramme_V0.pdf
-```
+Réalisés avant le code sur https://app.diagrams.net (fichier `.drawio`),
+puis exportés en PDF : Fichier > Exporter en > PDF.
+Client à gauche, serveur à droite, messages réseau en flèches bleues pointillées.
 
 ## Vérification mémoire
 
@@ -91,12 +100,21 @@ Envoi : boucle sur send() jusqu'à ce que tous les octets soient envoyés (optio
 Réception : lecture octet par octet jusqu'au \n. Si recv() renvoie 0, l'autre programme s'est déconnecté ; s'il renvoie -1, c'est une erreur.
 Les messages de chaque version sont détaillés dans son organigramme.
 
+| Version | Serveur → client | Client → serveur |
+|---------|------------------|------------------|
+| V0 | `start`, puis une case (`E3`) | une case (`B7`) |
+| V1 | `start`, puis `continue E3` ou `1wins` | une case (`B7`) ou `2wins` |
+
+En V1, le perdant annonce la victoire de l'autre : le client envoie `2wins`
+quand tous ses bateaux sont coulés, le serveur envoie `1wins` dans le même cas.
+Il n'y a pas de message « touché » / « à l'eau » (non prévu par l'énoncé).
+
 ## Fonctionnement des versions
 
 | Version | Description | État |
 |---------|-------------|------|
 | V0  | Le client (joueur 1) joue contre le serveur (joueur 2). Grille de tir seule, pas de règles ni de fin de partie. Le serveur ne s'arrête jamais. | Terminée |
-| V1  | Règles de la bataille navale : grille des bateaux + grille des tirs, fin de partie, messages `continue`, `1wins`, `2wins`. | À faire |
+| V1  | Règles de la bataille navale : grille des bateaux + grille des tirs, fin de partie, messages `continue`, `1wins`, `2wins`. Placement manuel ou aléatoire côté client, aléatoire côté serveur. | Terminée |
 | V2  | Deux clients joueurs, le serveur est l'arbitre (1er connecté = joueur 1, 2e = joueur 2). | À faire |
 | V3  | V2 + clients supplémentaires spectateurs (observent sans jouer). | À faire |
 | V4  | V2 + plusieurs parties simultanées sur le même serveur. | À faire |
@@ -132,3 +150,16 @@ Dépôt sur Moodle au plus tard le mardi 15 décembre à 13h.
 - Tests avec netcat en faux client et en faux serveur.
 - Cas d'erreur : arguments manquants, port ou IP invalides, serveur absent.
 - Valgrind : 0 erreur, aucune fuite mémoire.
+
+### V1
+- Compilation sans avertissement (`-Wall -Wextra`) du client et du serveur, en mode normal et en mode démo.
+- Parties complètes en mode démo et en mode normal : victoires du client (`1wins`) et du serveur (`2wins`).
+- Plusieurs parties d'affilée sur le même serveur : il ferme `socketDialogue` et attend le client suivant.
+- Placement manuel : case invalide, sens autre que H/V, bateau hors grille ou qui chevauche un autre refusés.
+- Placement aléatoire : flotte toujours complète, sans chevauchement.
+- Tirs invalides (`zz`, `K3`, `A11`) et cases déjà jouées redemandés.
+- Déconnexion du client (Ctrl+D ou arrêt en cours de partie) : le serveur l'indique et attend un nouveau client.
+- Déconnexion du serveur ou message inattendu : le client l'indique et se termine proprement.
+- Deuxième client pendant une partie : mis en attente, il joue quand la première partie est finie.
+- Tests avec netcat en faux client : case invalide (`Z9`) refusée, `2wins` envoyé directement accepté.
+- Valgrind (client et serveur) : 0 erreur, aucune fuite mémoire (seul le tampon de `printf` reste « still reachable » côté serveur, arrêté par Ctrl+C).
