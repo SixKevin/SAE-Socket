@@ -231,7 +231,8 @@ void gerer_partie(int sockets[2])
     while (1) {
         adversaire = 1 - joueur;
 
-        // 2. Resultat du dernier tir de l'adversaire ("hit" ou "miss"), sauf au 1er tour
+        // 2. Resultat du dernier tir de l'adversaire ("hit" ou "miss"), sauf au 1er tour,
+        //    transmis aussitot a l'adversaire
         if (!premierTour) {
             retour = recevoir_message(sockets[joueur], resultat, LG_MESSAGE);
             if (retour != 1) {
@@ -240,6 +241,13 @@ void gerer_partie(int sockets[2])
             }
             if (!est_resultat(resultat)) {
                 declarer_victoire(sockets, adversaire, "Triche (resultat invalide)");
+                return;
+            }
+
+            // Transmis tout de suite : le tireur connait son resultat sans attendre le coup suivant
+            printf("Joueur %d -> joueur %d : \"%s\"\n", joueur + 1, adversaire + 1, resultat);
+            if (envoyer_message(sockets[adversaire], resultat) == -1) {
+                declarer_victoire(sockets, joueur, "Joueur deconnecte");
                 return;
             }
         }
@@ -262,14 +270,7 @@ void gerer_partie(int sockets[2])
             return;
         }
 
-        // 4. Transmission a l'adversaire : le resultat de son tir, puis le coup du joueur
-        if (!premierTour) {
-            printf("Joueur %d -> joueur %d : \"%s\"\n", joueur + 1, adversaire + 1, resultat);
-            if (envoyer_message(sockets[adversaire], resultat) == -1) {
-                declarer_victoire(sockets, joueur, "Joueur deconnecte");
-                return;
-            }
-        }
+        // 4. Transmission du coup a l'adversaire
         printf("Joueur %d -> joueur %d : \"%s\"\n", joueur + 1, adversaire + 1, messageAEnvoyer);
         if (envoyer_message(sockets[adversaire], messageAEnvoyer) == -1) {
             declarer_victoire(sockets, joueur, "Joueur deconnecte");
