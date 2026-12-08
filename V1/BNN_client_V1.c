@@ -1,82 +1,45 @@
-/*
- * BNN_client_V1.c — Bataille Navale Net, version 1, programme CLIENT (joueur 1)
- *
- * SAÉ 3.01 C3 — Communications client/serveur par sockets TCP/IP
- * Groupe : Nolan, Gabin, Kevin, Gabriel
- *
- * Rôle du client (voir organigramme_V1.pdf) :
- *   1. se connecte au serveur et attend "start" ;
- *   2. place ses bateaux (manuellement ou au hasard) ;
- *   3. boucle de jeu :
- *        - si tous ses bateaux sont coulés : envoie "2wins" (le serveur a gagné) et s'arrête,
- *        - sinon saisit une case, l'envoie et attend le résultat "hit" ou "miss",
- *        - met à jour sa grille des tirs, puis attend la réponse du serveur :
- *            "1wins"       -> le client a gagné, fin ;
- *            "continue E3" -> le serveur a tiré en E3 : on met à jour la grille des bateaux.
- *
- * Deux grilles :
- *   grille des bateaux : . = eau, B = bateau, X = bateau touché, o = tir adverse dans l'eau
- *   grille des tirs    : . = pas encore tiré, X = bateau touché, o = tir dans l'eau
- *
- * Protocole : messages texte terminés par '\n'
- *   S -> C : "start", puis pour chaque tir du client "hit" ou "miss",
- *            puis "continue E3" ou "1wins"
- *   C -> S : une case, ex. "B7"   ou   "2wins"
- *
- * Compilation : gcc -Wall -Wextra -g BNN_client_V1.c -o client_V1
- *   mode démo (2 petits bateaux) : gcc -Wall -Wextra -g -DMODE_DEMO=1 BNN_client_V1.c -o client_V1
- *   (le serveur doit être compilé avec le même mode)
- * Lancement   : ./client_V1 <ip_serveur> <port>     ex. ./client_V1 127.0.0.1 5000
- */
+// BNN_client_V1.c - Bataille Navale Net, version 1 (Client)
+// SAE 3.01 - Groupe : Nolan, Gabin, Kevin, Gabriel
 
 #include <stdio.h>
-#include <stdlib.h>      /* exit, atoi, rand, srand, strtol */
-#include <string.h>      /* memset, strcmp, strncmp, strlen, strcspn */
-#include <ctype.h>       /* toupper, isdigit */
-#include <time.h>        /* time */
-#include <unistd.h>      /* close */
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include <time.h>
+#include <unistd.h>
 #include <sys/types.h>
-#include <sys/socket.h>  /* socket, connect, send, recv */
-#include <netinet/in.h>  /* struct sockaddr_in */
-#include <arpa/inet.h>   /* htons, inet_pton */
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 
-#define LG_MESSAGE 256   /* taille maximale d'un message */
-#define TAILLE     10    /* grille TAILLE x TAILLE */
+#define LG_MESSAGE 256
+#define TAILLE 10
 
-#define EAU        '.'
-#define BATEAU     'B'
-#define TOUCHE     'X'
-#define RATE       'o'
-#define NON_TIRE   '.'
-#define TIRE       'X'
+#define EAU '.'
+#define BATEAU 'B'
+#define TOUCHE 'X'
+#define RATE 'o'
+#define NON_TIRE '.'
+#define TIRE 'X'
 #define RESULTAT_TOUCHE "hit"
-#define RESULTAT_RATE   "miss"
+#define RESULTAT_RATE "miss"
 
-/* Flotte : MODE_DEMO = 0 -> règles Wikipédia, MODE_DEMO = 1 -> 2 petits bateaux */
+// Mode demo compilable avec -DMODE_DEMO=1 (2 bateaux au lieu de 5)
 #ifndef MODE_DEMO
 #define MODE_DEMO 0
 #endif
 
 #if MODE_DEMO
 #define NB_BATEAUX 2
-static const int   TAILLES_BATEAUX[NB_BATEAUX] = {3, 2};
-static const char *NOMS_BATEAUX[NB_BATEAUX]    = {"Contre-torpilleur", "Torpilleur"};
+int TAILLES_BATEAUX[NB_BATEAUX] = {3, 2};
+char *NOMS_BATEAUX[NB_BATEAUX] = {"Contre-torpilleur", "Torpilleur"};
 #else
 #define NB_BATEAUX 5
-static const int   TAILLES_BATEAUX[NB_BATEAUX] = {5, 4, 3, 3, 2};
-static const char *NOMS_BATEAUX[NB_BATEAUX]    = {"Porte-avions", "Croiseur",
-                                                  "Contre-torpilleur", "Sous-marin", "Torpilleur"};
+int TAILLES_BATEAUX[NB_BATEAUX] = {5, 4, 3, 3, 2};
+char *NOMS_BATEAUX[NB_BATEAUX] = {"Porte-avions", "Croiseur", "Contre-torpilleur", "Sous-marin", "Torpilleur"};
 #endif
 
-/* ------------------------------------------------------------------ */
-/*  Communication réseau (identique à V0)                              */
-/* ------------------------------------------------------------------ */
-
-/*
- * Envoie un message suivi de '\n', en bouclant sur send()
- * car TCP peut n'envoyer qu'une partie des octets.
- * Retour : 0 si tout est envoyé, -1 en cas d'erreur.
- */
+// Envoie un message termine par '\n' en bouclant tant que tout n'est pas envoye
 int envoyer_message(int descripteurSocket, const char *message)
 {
     char buffer[LG_MESSAGE];
@@ -84,7 +47,7 @@ int envoyer_message(int descripteurSocket, const char *message)
 
     longueur = snprintf(buffer, LG_MESSAGE, "%s\n", message);
     if (longueur < 0 || longueur >= LG_MESSAGE) {
-        fprintf(stderr, "Message trop long\n");
+        fprintf(stderr, "Erreur : message trop long\n");
         return -1;
     }
 
@@ -100,10 +63,7 @@ int envoyer_message(int descripteurSocket, const char *message)
     return 0;
 }
 
-/*
- * Reçoit un message complet (lecture octet par octet jusqu'au '\n').
- * Retour : 1 = message reçu, 0 = serveur déconnecté, -1 = erreur.
- */
+// Lit un message octet par octet jusqu'au '\n'
 int recevoir_message(int descripteurSocket, char *message, int tailleMax)
 {
     int i = 0, lus;
@@ -115,10 +75,12 @@ int recevoir_message(int descripteurSocket, char *message, int tailleMax)
             perror("recv");
             return -1;
         }
-        if (lus == 0)
+        if (lus == 0) {
             return 0;
-        if (c == '\n')
+        }
+        if (c == '\n') {
             break;
+        }
         if (c != '\r' && i < tailleMax - 1) {
             message[i] = c;
             i++;
@@ -128,10 +90,7 @@ int recevoir_message(int descripteurSocket, char *message, int tailleMax)
     return 1;
 }
 
-/*
- * Crée le socket et se connecte au serveur ip:port.
- * Retour : le descripteur du socket, ou -1 en cas d'erreur.
- */
+// Cree le socket TCP et se connecte au serveur ip:port
 int connexion_serveur(const char *ip, int port)
 {
     int descripteurSocket;
@@ -140,7 +99,7 @@ int connexion_serveur(const char *ip, int port)
 
     descripteurSocket = socket(AF_INET, SOCK_STREAM, 0);
     if (descripteurSocket == -1) {
-        perror("Erreur en créant le socket");
+        perror("socket");
         return -1;
     }
 
@@ -155,56 +114,56 @@ int connexion_serveur(const char *ip, int port)
     }
 
     if (connect(descripteurSocket, (struct sockaddr *)&sockaddrDistant, longueurAdresse) == -1) {
-        perror("Erreur de connexion avec le serveur");
+        perror("connect");
         close(descripteurSocket);
         return -1;
     }
-    printf("Connexion au serveur %s:%d réussie !\n", ip, port);
+
+    printf("Connexion au serveur %s:%d reussie !\n", ip, port);
     return descripteurSocket;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Grilles                                                            */
-/* ------------------------------------------------------------------ */
-
-/* Remplit toute la grille avec le caractère donné */
+// Remplit toute la grille avec le caractere passe en parametre
 void initialiser_grille(char grille[TAILLE][TAILLE], char valeur)
 {
-    int ligne, colonne;
-    for (ligne = 0; ligne < TAILLE; ligne++)
-        for (colonne = 0; colonne < TAILLE; colonne++)
-            grille[ligne][colonne] = valeur;
+    int i, j;
+    for (i = 0; i < TAILLE; i++) {
+        for (j = 0; j < TAILLE; j++) {
+            grille[i][j] = valeur;
+        }
+    }
 }
 
-/* Affiche la grille des bateaux et la grille des tirs côte à côte */
+// Affiche cote a cote la grille des bateaux du joueur et sa grille de tirs
 void afficher_grilles(char bateaux[TAILLE][TAILLE], char tirs[TAILLE][TAILLE])
 {
-    int ligne, colonne;
+    int i, j;
 
     printf("\n       Mes bateaux                 Mes tirs\n    ");
-    for (colonne = 0; colonne < TAILLE; colonne++)
-        printf("%c ", 'A' + colonne);
+    for (j = 0; j < TAILLE; j++) {
+        printf("%c ", 'A' + j);
+    }
     printf("       ");
-    for (colonne = 0; colonne < TAILLE; colonne++)
-        printf("%c ", 'A' + colonne);
+    for (j = 0; j < TAILLE; j++) {
+        printf("%c ", 'A' + j);
+    }
     printf("\n");
 
-    for (ligne = 0; ligne < TAILLE; ligne++) {
-        printf("%3d ", ligne + 1);
-        for (colonne = 0; colonne < TAILLE; colonne++)
-            printf("%c ", bateaux[ligne][colonne]);
-        printf("   %3d ", ligne + 1);
-        for (colonne = 0; colonne < TAILLE; colonne++)
-            printf("%c ", tirs[ligne][colonne]);
+    for (i = 0; i < TAILLE; i++) {
+        printf("%3d ", i + 1);
+        for (j = 0; j < TAILLE; j++) {
+            printf("%c ", bateaux[i][j]);
+        }
+        printf("   %3d ", i + 1);
+        for (j = 0; j < TAILLE; j++) {
+            printf("%c ", tirs[i][j]);
+        }
         printf("\n");
     }
-    printf("\nMes tirs : X = bateau touché, o = tir dans l'eau.\n\n");
+    printf("\nMes tirs : X = bateau touche, o = tir dans l'eau.\n\n");
 }
 
-/*
- * Convertit un texte du type "B7" en indices (lettre = colonne, nombre = ligne).
- * Retour : 1 si la case est valide, 0 sinon.
- */
+// Convertit une case (ex: "B7") en indices ligne/colonne (0 a 9)
 int convertir_case(const char *texte, int *ligne, int *colonne)
 {
     char lettre;
@@ -227,41 +186,40 @@ int convertir_case(const char *texte, int *ligne, int *colonne)
     return 1;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Bateaux                                                            */
-/* ------------------------------------------------------------------ */
-
-/*
- * Vérifie qu'un bateau de taille donnée tient dans la grille
- * à partir de (ligne, colonne), horizontalement (sens 'H', vers la droite)
- * ou verticalement (sens 'V', vers le bas), sans chevaucher un autre bateau.
- * Retour : 1 si c'est possible, 0 sinon.
- */
+// Verifie qu'un bateau tient dans la grille sans chevaucher un autre bateau
 int peut_placer(char bateaux[TAILLE][TAILLE], int ligne, int colonne, int taille, char sens)
 {
     int i, l, c;
     for (i = 0; i < taille; i++) {
-        l = (sens == 'V') ? ligne + i : ligne;
-        c = (sens == 'H') ? colonne + i : colonne;
-        if (l >= TAILLE || c >= TAILLE || bateaux[l][c] != EAU)
+        if (sens == 'V') {
+            l = ligne + i;
+            c = colonne;
+        } else {
+            l = ligne;
+            c = colonne + i;
+        }
+
+        if (l >= TAILLE || c >= TAILLE || bateaux[l][c] != EAU) {
             return 0;
+        }
     }
     return 1;
 }
 
-/* Place le bateau (sans vérification : appeler peut_placer avant) */
+// Inscrit le bateau dans la grille (apres validation avec peut_placer)
 void placer_bateau(char bateaux[TAILLE][TAILLE], int ligne, int colonne, int taille, char sens)
 {
     int i;
     for (i = 0; i < taille; i++) {
-        if (sens == 'V')
+        if (sens == 'V') {
             bateaux[ligne + i][colonne] = BATEAU;
-        else
+        } else {
             bateaux[ligne][colonne + i] = BATEAU;
+        }
     }
 }
 
-/* Place toute la flotte au hasard */
+// Place toute la flotte au hasard sur la grille
 void placer_flotte_aleatoire(char bateaux[TAILLE][TAILLE])
 {
     int b, ligne, colonne;
@@ -271,29 +229,27 @@ void placer_flotte_aleatoire(char bateaux[TAILLE][TAILLE])
         do {
             ligne = rand() % TAILLE;
             colonne = rand() % TAILLE;
-            sens = (rand() % 2 == 0) ? 'H' : 'V';
+            if (rand() % 2 == 0) {
+                sens = 'H';
+            } else {
+                sens = 'V';
+            }
         } while (!peut_placer(bateaux, ligne, colonne, TAILLES_BATEAUX[b], sens));
         placer_bateau(bateaux, ligne, colonne, TAILLES_BATEAUX[b], sens);
     }
 }
 
-/*
- * Lit une ligne au clavier (sans le '\n').
- * Retour : 1 si une ligne a été lue, 0 si l'entrée est fermée (Ctrl+D).
- */
+// Lit une ligne au clavier et retire le '\n' final
 int lire_ligne(char *saisie, int taille)
 {
-    if (fgets(saisie, taille, stdin) == NULL)
+    if (fgets(saisie, taille, stdin) == NULL) {
         return 0;
+    }
     saisie[strcspn(saisie, "\r\n")] = '\0';
     return 1;
 }
 
-/*
- * Placement manuel : pour chaque bateau, l'utilisateur donne
- * la case de départ et le sens, ex. "B2 H" ou "B2 V".
- * Retour : 1 si toute la flotte est placée, 0 si l'entrée est fermée.
- */
+// Demande au joueur de placer chacun de ses bateaux (ex: "B2 H")
 int placer_flotte_manuelle(char bateaux[TAILLE][TAILLE], char tirs[TAILLE][TAILLE])
 {
     char saisie[LG_MESSAGE], texteCase[LG_MESSAGE], sens;
@@ -302,21 +258,20 @@ int placer_flotte_manuelle(char bateaux[TAILLE][TAILLE], char tirs[TAILLE][TAILL
     for (b = 0; b < NB_BATEAUX; b++) {
         afficher_grilles(bateaux, tirs);
         while (1) {
-            printf("%s (%d cases) : case de départ et sens H/V (ex. B2 H) : ",
-                   NOMS_BATEAUX[b], TAILLES_BATEAUX[b]);
+            printf("%s (%d cases) : case de depart et sens H/V (ex. B2 H) : ", NOMS_BATEAUX[b], TAILLES_BATEAUX[b]);
             fflush(stdout);
-            if (!lire_ligne(saisie, LG_MESSAGE))
+            if (!lire_ligne(saisie, LG_MESSAGE)) {
                 return 0;
-            if (sscanf(saisie, "%3s %c", texteCase, &sens) != 2
-                || !convertir_case(texteCase, &ligne, &colonne)) {
+            }
+            if (sscanf(saisie, "%3s %c", texteCase, &sens) != 2 || !convertir_case(texteCase, &ligne, &colonne)) {
                 printf("Saisie invalide.\n");
                 continue;
             }
-            sens = toupper((unsigned char)sens);
+            sens = toupper(sens);
             if (sens != 'H' && sens != 'V') {
-                printf("Le sens doit être H (horizontal) ou V (vertical).\n");
+                printf("Le sens doit etre H ou V.\n");
             } else if (!peut_placer(bateaux, ligne, colonne, TAILLES_BATEAUX[b], sens)) {
-                printf("Le bateau sort de la grille ou touche un autre bateau.\n");
+                printf("Le bateau sort de la grille ou chevauche un autre bateau.\n");
             } else {
                 placer_bateau(bateaux, ligne, colonne, TAILLES_BATEAUX[b], sens);
                 break;
@@ -326,33 +281,29 @@ int placer_flotte_manuelle(char bateaux[TAILLE][TAILLE], char tirs[TAILLE][TAILL
     return 1;
 }
 
-/*
- * Demande le mode de placement puis place la flotte.
- * Retour : 1 si la flotte est placée, 0 si l'entrée est fermée.
- */
+// Choix entre placement manuel ou aleatoire
 int placer_flotte(char bateaux[TAILLE][TAILLE], char tirs[TAILLE][TAILLE])
 {
     char saisie[LG_MESSAGE];
 
     while (1) {
-        printf("Placement des bateaux : (m)anuel ou (a)léatoire ? ");
+        printf("Placement des bateaux : (m)anuel ou (a)leatoire ? ");
         fflush(stdout);
-        if (!lire_ligne(saisie, LG_MESSAGE))
+        if (!lire_ligne(saisie, LG_MESSAGE)) {
             return 0;
+        }
         if (saisie[0] == 'a' || saisie[0] == 'A') {
             placer_flotte_aleatoire(bateaux);
             return 1;
         }
-        if (saisie[0] == 'm' || saisie[0] == 'M')
+        if (saisie[0] == 'm' || saisie[0] == 'M') {
             return placer_flotte_manuelle(bateaux, tirs);
-        printf("Répondez m ou a.\n");
+        }
+        printf("Repondez m ou a.\n");
     }
 }
 
-/*
- * Applique un tir adverse sur la grille des bateaux.
- * Retour : 1 si un bateau est touché, 0 si le tir tombe dans l'eau.
- */
+// Applique le tir du serveur sur notre grille des bateaux (1 = touche, 0 = eau)
 int recevoir_tir(char bateaux[TAILLE][TAILLE], int ligne, int colonne)
 {
     if (bateaux[ligne][colonne] == BATEAU || bateaux[ligne][colonne] == TOUCHE) {
@@ -363,25 +314,21 @@ int recevoir_tir(char bateaux[TAILLE][TAILLE], int ligne, int colonne)
     return 0;
 }
 
-/* Compte les cases de bateau pas encore touchées (0 = flotte coulée) */
+// Compte le nombre de cases de bateaux encore intactes (0 = defaite)
 int cases_bateau_restantes(char bateaux[TAILLE][TAILLE])
 {
-    int ligne, colonne, nb = 0;
-    for (ligne = 0; ligne < TAILLE; ligne++)
-        for (colonne = 0; colonne < TAILLE; colonne++)
-            if (bateaux[ligne][colonne] == BATEAU)
+    int i, j, nb = 0;
+    for (i = 0; i < TAILLE; i++) {
+        for (j = 0; j < TAILLE; j++) {
+            if (bateaux[i][j] == BATEAU) {
                 nb++;
+            }
+        }
+    }
     return nb;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Boucle de jeu                                                      */
-/* ------------------------------------------------------------------ */
-
-/*
- * Demande une case valide et pas encore tirée (grille des tirs).
- * Retour : 1 si une case a été saisie, 0 si l'entrée est fermée.
- */
+// Demande une case valide et pas encore tiree
 int saisir_case(char tirs[TAILLE][TAILLE], char *caseChoisie, int *ligne, int *colonne)
 {
     char saisie[LG_MESSAGE];
@@ -389,12 +336,13 @@ int saisir_case(char tirs[TAILLE][TAILLE], char *caseChoisie, int *ligne, int *c
     while (1) {
         printf("Votre tir (ex. B7) : ");
         fflush(stdout);
-        if (!lire_ligne(saisie, LG_MESSAGE))
+        if (!lire_ligne(saisie, LG_MESSAGE)) {
             return 0;
+        }
         if (!convertir_case(saisie, ligne, colonne)) {
-            printf("Case invalide : lettre de A à J puis nombre de 1 à 10.\n");
+            printf("Case invalide (A-J puis 1-10).\n");
         } else if (tirs[*ligne][*colonne] != NON_TIRE) {
-            printf("Case déjà jouée, choisissez-en une autre.\n");
+            printf("Case deja jouee.\n");
         } else {
             snprintf(caseChoisie, LG_MESSAGE, "%c%d", 'A' + *colonne, *ligne + 1);
             return 1;
@@ -402,10 +350,7 @@ int saisir_case(char tirs[TAILLE][TAILLE], char *caseChoisie, int *ligne, int *c
     }
 }
 
-/*
- * Boucle de jeu (voir organigramme). Revient quand la partie est finie,
- * si le serveur se déconnecte ou en cas d'erreur.
- */
+// Boucle principale de jeu cote client
 void jouer(int descripteurSocket, char bateaux[TAILLE][TAILLE], char tirs[TAILLE][TAILLE])
 {
     char caseChoisie[LG_MESSAGE];
@@ -413,75 +358,74 @@ void jouer(int descripteurSocket, char bateaux[TAILLE][TAILLE], char tirs[TAILLE
     int ligne, colonne, retour;
 
     while (1) {
-        /* 1. Tous mes bateaux sont coulés ? -> le serveur a gagné */
+        // 1. Verification de defaite avant de jouer
         if (cases_bateau_restantes(bateaux) == 0) {
             envoyer_message(descripteurSocket, "2wins");
-            printf("Tous vos bateaux sont coulés : vous avez PERDU (2wins).\n");
+            printf("Tous vos bateaux sont coules : vous avez PERDU (2wins).\n");
             return;
         }
 
-        /* 2. Saisie et envoi de la case */
+        // 2. Saisie et envoi de la case visee au serveur
         if (!saisir_case(tirs, caseChoisie, &ligne, &colonne)) {
             printf("\nFin de la saisie.\n");
             return;
         }
-        if (envoyer_message(descripteurSocket, caseChoisie) == -1)
-            return;
-
-        /* 3. Résultat du tir sur la flotte du serveur */
-        printf("Attente du résultat du tir...\n");
-        retour = recevoir_message(descripteurSocket, messageRecu, LG_MESSAGE);
-        if (retour == 0) {
-            printf("Le serveur s'est déconnecté.\n");
+        if (envoyer_message(descripteurSocket, caseChoisie) == -1) {
             return;
         }
-        if (retour == -1)
+
+        // 3. Reception du resultat du tir ("hit" ou "miss") et mise a jour de la grille de tirs
+        printf("Attente du resultat du tir...\n");
+        retour = recevoir_message(descripteurSocket, messageRecu, LG_MESSAGE);
+        if (retour == 0) {
+            printf("Le serveur s'est deconnecte.\n");
             return;
+        }
+        if (retour == -1) {
+            return;
+        }
 
         if (strcmp(messageRecu, RESULTAT_TOUCHE) == 0) {
             tirs[ligne][colonne] = TIRE;
-            printf("Votre tir en %s : TOUCHÉ !\n", caseChoisie);
+            printf("Votre tir en %s : TOUCHE !\n", caseChoisie);
         } else if (strcmp(messageRecu, RESULTAT_RATE) == 0) {
             tirs[ligne][colonne] = RATE;
-            printf("Votre tir en %s : à l'eau.\n", caseChoisie);
+            printf("Votre tir en %s : a l'eau.\n", caseChoisie);
         } else {
-            fprintf(stderr, "Résultat de tir inattendu du serveur : \"%s\"\n", messageRecu);
+            fprintf(stderr, "Resultat inattendu : \"%s\"\n", messageRecu);
             return;
         }
         afficher_grilles(bateaux, tirs);
 
-        /* 4. Réponse de jeu du serveur */
-        printf("Attente de la réponse du serveur...\n");
+        // 4. Reception de la suite : victoire ("1wins") ou tir adverse ("continue <case>")
+        printf("Attente de la reponse du serveur...\n");
         retour = recevoir_message(descripteurSocket, messageRecu, LG_MESSAGE);
         if (retour == 0) {
-            printf("Le serveur s'est déconnecté.\n");
+            printf("Le serveur s'est deconnecte.\n");
             return;
         }
-        if (retour == -1)
+        if (retour == -1) {
             return;
+        }
 
         if (strcmp(messageRecu, "1wins") == 0) {
-            printf("Vous avez coulé toute la flotte du serveur : vous avez GAGNÉ (1wins) !\n");
+            printf("Vous avez coule toute la flotte du serveur : GAGNE (1wins) !\n");
             return;
         }
 
-        /* "continue E3" : le serveur a tiré en E3 */
-        if (strncmp(messageRecu, "continue ", 9) != 0
-            || !convertir_case(messageRecu + 9, &ligne, &colonne)) {
-            fprintf(stderr, "Message inattendu du serveur : \"%s\"\n", messageRecu);
+        if (strncmp(messageRecu, "continue ", 9) != 0 || !convertir_case(messageRecu + 9, &ligne, &colonne)) {
+            fprintf(stderr, "Message inattendu : \"%s\"\n", messageRecu);
             return;
         }
-        if (recevoir_tir(bateaux, ligne, colonne))
-            printf("Le serveur a tiré en %s : TOUCHÉ !\n", messageRecu + 9);
-        else
-            printf("Le serveur a tiré en %s : à l'eau.\n", messageRecu + 9);
+
+        if (recevoir_tir(bateaux, ligne, colonne)) {
+            printf("Le serveur a tire en %s : TOUCHE !\n", messageRecu + 9);
+        } else {
+            printf("Le serveur a tire en %s : a l'eau.\n", messageRecu + 9);
+        }
         afficher_grilles(bateaux, tirs);
     }
 }
-
-/* ------------------------------------------------------------------ */
-/*  Programme principal                                                */
-/* ------------------------------------------------------------------ */
 
 int main(int argc, char *argv[])
 {
@@ -490,33 +434,36 @@ int main(int argc, char *argv[])
     char bateaux[TAILLE][TAILLE];
     char tirs[TAILLE][TAILLE];
 
+    // Verification des arguments en ligne de commande
     if (argc != 3) {
         printf("USAGE : %s ip port\n", argv[0]);
-        printf("Exemple en local : %s 127.0.0.1 5000\n", argv[0]);
-        exit(EXIT_FAILURE);
+        printf("Exemple : %s 127.0.0.1 5000\n", argv[0]);
+        return 1;
     }
+
     port = atoi(argv[2]);
     if (port <= 0 || port > 65535) {
         fprintf(stderr, "Port invalide : %s\n", argv[2]);
-        exit(EXIT_FAILURE);
+        return 1;
     }
+
     srand(time(NULL));
 
     descripteurSocket = connexion_serveur(argv[1], port);
-    if (descripteurSocket == -1)
-        exit(EXIT_FAILURE);
+    if (descripteurSocket == -1) {
+        return 1;
+    }
 
-    /* Attente du message "start" */
+    // Attente du top depart envoye par le serveur
     printf("Attente du message \"start\" du serveur...\n");
-    if (recevoir_message(descripteurSocket, messageRecu, LG_MESSAGE) != 1
-        || strcmp(messageRecu, "start") != 0) {
-        fprintf(stderr, "Message \"start\" non reçu, arrêt du client.\n");
+    if (recevoir_message(descripteurSocket, messageRecu, LG_MESSAGE) != 1 || strcmp(messageRecu, "start") != 0) {
+        fprintf(stderr, "Message \"start\" non recu, arret du client.\n");
         close(descripteurSocket);
-        exit(EXIT_FAILURE);
+        return 1;
     }
     printf("La partie commence !\n");
 
-    /* Placement des bateaux */
+    // Initialisation des grilles, placement de la flotte et lancement de la partie
     initialiser_grille(bateaux, EAU);
     initialiser_grille(tirs, NON_TIRE);
     if (placer_flotte(bateaux, tirs)) {
@@ -525,6 +472,6 @@ int main(int argc, char *argv[])
     }
 
     close(descripteurSocket);
-    printf("Client terminé.\n");
+    printf("Client termine.\n");
     return 0;
 }

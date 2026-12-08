@@ -1,69 +1,35 @@
-/*
- * BNN_client_V0.c — Bataille Navale Net, version 0, programme CLIENT (joueur 1)
- *
- * SAÉ 3.01 C3 — Communications client/serveur par sockets TCP/IP
- * Groupe : Nolan, Gabin, Kevin, Gabriel
- *
- * Rôle du client (voir organigramme_V0.pdf) :
- *   1. se connecte au serveur (socket + connect) ;
- *   2. attend le message "start" ;
- *   3. affiche la grille de tir vide (10 x 10, cases A1 à J10) ;
- *   4. boucle de jeu :
- *        - l'utilisateur saisit une case, le client l'envoie au serveur,
- *        - le client coche la case et affiche la grille,
- *        - le client attend la case jouée par le serveur et l'affiche.
- *   Pas de règles ni de fin de partie en V0 : on quitte avec Ctrl+C,
- *   ou automatiquement si le serveur se déconnecte.
- *
- * Protocole : chaque message est une chaîne de texte terminée par '\n'.
- *   serveur -> client : "start\n"
- *   client  -> serveur : la case jouée, ex. "B7\n"
- *   serveur -> client : la case jouée par le serveur, ex. "E3\n"
- *
- * Compilation : gcc -Wall -Wextra -g BNN_client_V0.c -o client_V0
- * Lancement   : ./client_V0 <ip_serveur> <port>     ex. ./client_V0 127.0.0.1 5000
- */
+// BNN_client_V0.c - Bataille Navale Net, version 0 (Client)
+// SAE 3.01 - Groupe : Nolan, Gabin, Kevin, Gabriel
 
 #include <stdio.h>
-#include <stdlib.h>      /* exit, strtol */
-#include <string.h>      /* memset, strcmp, strlen, strcspn */
-#include <ctype.h>       /* toupper, isdigit */
-#include <unistd.h>      /* close */
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include <unistd.h>
 #include <sys/types.h>
-#include <sys/socket.h>  /* socket, connect, send, recv */
-#include <netinet/in.h>  /* struct sockaddr_in */
-#include <arpa/inet.h>   /* htons, inet_pton */
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 
-#define LG_MESSAGE 256   /* taille maximale d'un message */
-#define TAILLE     10    /* la grille fait TAILLE x TAILLE cases */
-#define CASE_VIDE  '.'
+#define LG_MESSAGE 256
+#define TAILLE 10
+#define CASE_VIDE '.'
 #define CASE_TIREE 'X'
 
-/* ------------------------------------------------------------------ */
-/*  Communication réseau                                               */
-/* ------------------------------------------------------------------ */
-
-/*
- * Envoie un message suivi de '\n'.
- * TCP est un flux : send() peut n'envoyer qu'une partie des octets,
- * on boucle donc jusqu'à ce que tout soit parti.
- * Retour : 0 si tout est envoyé, -1 en cas d'erreur.
- */
+// Envoie une chaine suivie de '\n' en bouclant tant que tout n'est pas envoye
 int envoyer_message(int descripteurSocket, const char *message)
 {
     char buffer[LG_MESSAGE];
     int longueur, envoyes, nb;
 
-    /* On ajoute le '\n' qui marque la fin du message */
     longueur = snprintf(buffer, LG_MESSAGE, "%s\n", message);
     if (longueur < 0 || longueur >= LG_MESSAGE) {
-        fprintf(stderr, "Message trop long\n");
+        fprintf(stderr, "Erreur : message trop long\n");
         return -1;
     }
 
     envoyes = 0;
     while (envoyes < longueur) {
-        /* MSG_NOSIGNAL : pas de signal SIGPIPE si l'autre côté est fermé */
         nb = send(descripteurSocket, buffer + envoyes, longueur - envoyes, MSG_NOSIGNAL);
         if (nb == -1) {
             perror("send");
@@ -74,31 +40,25 @@ int envoyer_message(int descripteurSocket, const char *message)
     return 0;
 }
 
-/*
- * Reçoit un message complet : lit octet par octet jusqu'au '\n'.
- * Le '\n' n'est pas copié dans message, qui est terminé par '\0'.
- * Retour : 1 si un message a été reçu,
- *          0 si l'autre programme s'est déconnecté,
- *         -1 en cas d'erreur.
- */
+// Lit un message octet par octet jusqu'au '\n'
 int recevoir_message(int descripteurSocket, char *message, int tailleMax)
 {
     int i = 0, lus;
     char c;
 
     while (1) {
-        lus = recv(descripteurSocket, &c, 1, 0);   /* appel bloquant */
+        lus = recv(descripteurSocket, &c, 1, 0);
         if (lus == -1) {
             perror("recv");
             return -1;
         }
-        if (lus == 0) {          /* connexion fermée par le serveur */
+        if (lus == 0) {
             return 0;
         }
-        if (c == '\n') {         /* fin du message */
+        if (c == '\n') {
             break;
         }
-        if (i < tailleMax - 1) { /* on ignore ce qui dépasse la taille */
+        if (i < tailleMax - 1) {
             message[i] = c;
             i++;
         }
@@ -107,83 +67,73 @@ int recevoir_message(int descripteurSocket, char *message, int tailleMax)
     return 1;
 }
 
-/*
- * Crée le socket et se connecte au serveur ip:port.
- * Retour : le descripteur du socket, ou -1 en cas d'erreur.
- */
+// Cree le socket TCP et etablit la connexion avec le serveur
 int connexion_serveur(const char *ip, int port)
 {
     int descripteurSocket;
     struct sockaddr_in sockaddrDistant;
     socklen_t longueurAdresse;
 
-    /* Crée un socket de communication TCP/IPv4 */
     descripteurSocket = socket(AF_INET, SOCK_STREAM, 0);
     if (descripteurSocket == -1) {
-        perror("Erreur en créant le socket");
+        perror("socket");
         return -1;
     }
-    printf("Socket créé ! (%d)\n", descripteurSocket);
+    printf("Socket cree ! (%d)\n", descripteurSocket);
 
-    /* Remplit la structure qui identifie le serveur distant */
     longueurAdresse = sizeof(sockaddrDistant);
     memset(&sockaddrDistant, 0x00, longueurAdresse);
     sockaddrDistant.sin_family = AF_INET;
-    sockaddrDistant.sin_port = htons(port);            /* ordre réseau */
+    sockaddrDistant.sin_port = htons(port);
     if (inet_pton(AF_INET, ip, &sockaddrDistant.sin_addr) != 1) {
         fprintf(stderr, "Adresse IP invalide : %s\n", ip);
         close(descripteurSocket);
         return -1;
     }
 
-    /* Demande de connexion au serveur */
     if (connect(descripteurSocket, (struct sockaddr *)&sockaddrDistant, longueurAdresse) == -1) {
-        perror("Erreur de connexion avec le serveur");
+        perror("connect");
         close(descripteurSocket);
         return -1;
     }
-    printf("Connexion au serveur %s:%d réussie !\n", ip, port);
+
+    printf("Connexion au serveur %s:%d reussie !\n", ip, port);
     return descripteurSocket;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Grille de tir                                                      */
-/* ------------------------------------------------------------------ */
-
-/* Met toutes les cases de la grille à CASE_VIDE */
+// Remplit toute la grille avec des cases vides '.'
 void initialiser_grille(char grille[TAILLE][TAILLE])
 {
-    int ligne, colonne;
-    for (ligne = 0; ligne < TAILLE; ligne++)
-        for (colonne = 0; colonne < TAILLE; colonne++)
-            grille[ligne][colonne] = CASE_VIDE;
+    int i, j;
+    for (i = 0; i < TAILLE; i++) {
+        for (j = 0; j < TAILLE; j++) {
+            grille[i][j] = CASE_VIDE;
+        }
+    }
 }
 
-/* Affiche la grille : colonnes A à J, lignes 1 à 10 */
+// Affiche la grille 10x10 avec les colonnes A-J et les lignes 1-10
 void afficher_grille(char grille[TAILLE][TAILLE])
 {
-    int ligne, colonne;
+    int i, j;
 
     printf("\n    ");
-    for (colonne = 0; colonne < TAILLE; colonne++)
-        printf("%c ", 'A' + colonne);
+    for (j = 0; j < TAILLE; j++) {
+        printf("%c ", 'A' + j);
+    }
     printf("\n");
 
-    for (ligne = 0; ligne < TAILLE; ligne++) {
-        printf("%3d ", ligne + 1);
-        for (colonne = 0; colonne < TAILLE; colonne++)
-            printf("%c ", grille[ligne][colonne]);
+    for (i = 0; i < TAILLE; i++) {
+        printf("%3d ", i + 1);
+        for (j = 0; j < TAILLE; j++) {
+            printf("%c ", grille[i][j]);
+        }
         printf("\n");
     }
     printf("\n");
 }
 
-/*
- * Convertit un texte du type "B7" en indices de la grille.
- * La lettre (A à J, minuscule acceptée) donne la colonne,
- * le nombre (1 à 10) donne la ligne.
- * Retour : 1 si la case est valide, 0 sinon.
- */
+// Verifie et convertit une case (ex: "B7") en indices ligne/colonne (0 a 9)
 int convertir_case(const char *texte, int *ligne, int *colonne)
 {
     char lettre;
@@ -201,18 +151,14 @@ int convertir_case(const char *texte, int *ligne, int *colonne)
 
     numero = strtol(texte + 1, &fin, 10);
     if (*fin != '\0' || numero < 1 || numero > TAILLE)
-        return 0;     /* caractères en trop ou numéro hors grille */
+        return 0;
 
     *colonne = lettre - 'A';
     *ligne = (int)numero - 1;
     return 1;
 }
 
-/*
- * Demande une case au clavier jusqu'à obtenir une case valide
- * et pas encore jouée. La case est recopiée dans caseChoisie (ex. "B7").
- * Retour : 1 si une case a été saisie, 0 si l'entrée clavier est fermée (Ctrl+D).
- */
+// Demande une case au clavier jusqu'a ce qu'elle soit valide et non deja jouee
 int saisir_case(char grille[TAILLE][TAILLE], char *caseChoisie, int *ligne, int *colonne)
 {
     char saisie[LG_MESSAGE];
@@ -220,30 +166,25 @@ int saisir_case(char grille[TAILLE][TAILLE], char *caseChoisie, int *ligne, int 
     while (1) {
         printf("Votre tir (ex. B7) : ");
         fflush(stdout);
-        if (fgets(saisie, LG_MESSAGE, stdin) == NULL)
+        if (fgets(saisie, LG_MESSAGE, stdin) == NULL) {
             return 0;
-        saisie[strcspn(saisie, "\r\n")] = '\0';   /* enlève le retour à la ligne */
+        }
+        // Supprime le retour a la ligne lu par fgets
+        saisie[strcspn(saisie, "\r\n")] = '\0';
 
         if (!convertir_case(saisie, ligne, colonne)) {
-            printf("Case invalide : lettre de A à J puis nombre de 1 à 10.\n");
+            printf("Case invalide (A-J puis 1-10).\n");
         } else if (grille[*ligne][*colonne] != CASE_VIDE) {
-            printf("Case déjà jouée, choisissez-en une autre.\n");
+            printf("Case deja jouee.\n");
         } else {
-            /* On renvoie la case écrite proprement (lettre en majuscule) */
+            // Formate proprement la case (ex: "b7" devient "B7")
             snprintf(caseChoisie, LG_MESSAGE, "%c%d", 'A' + *colonne, *ligne + 1);
             return 1;
         }
     }
 }
 
-/* ------------------------------------------------------------------ */
-/*  Boucle de jeu                                                      */
-/* ------------------------------------------------------------------ */
-
-/*
- * Boucle de jeu : saisir, envoyer, cocher, attendre la case du serveur.
- * S'arrête si le serveur se déconnecte ou en cas d'erreur.
- */
+// Boucle principale : saisie, envoi au serveur, mise a jour grille et reception du tir adverse
 void jouer(int descripteurSocket)
 {
     char grille[TAILLE][TAILLE];
@@ -255,39 +196,34 @@ void jouer(int descripteurSocket)
     afficher_grille(grille);
 
     while (1) {
-        /* 1. Saisie d'une case valide */
         if (!saisir_case(grille, caseChoisie, &ligne, &colonne)) {
             printf("\nFin de la saisie.\n");
             return;
         }
 
-        /* 2. Envoi de la case au serveur */
-        if (envoyer_message(descripteurSocket, caseChoisie) == -1)
+        if (envoyer_message(descripteurSocket, caseChoisie) == -1) {
             return;
-        printf("Case %s envoyée au serveur.\n", caseChoisie);
+        }
+        printf("Case %s envoyee au serveur.\n", caseChoisie);
 
-        /* 3. Mise à jour et affichage de la grille */
+        // Coche la case tiree sur la grille locale
         grille[ligne][colonne] = CASE_TIREE;
         afficher_grille(grille);
 
-        /* 4. Attente de la case jouée par le serveur */
+        // Attend la case jouee par le serveur
         printf("Attente du tir du serveur...\n");
         retour = recevoir_message(descripteurSocket, messageRecu, LG_MESSAGE);
         if (retour == 0) {
-            printf("Le serveur s'est déconnecté.\n");
+            printf("Le serveur s'est deconnecte.\n");
             return;
         }
-        if (retour == -1)
+        if (retour == -1) {
             return;
+        }
 
-        /* 5. Affichage de la case du serveur, puis on boucle */
-        printf("Le serveur a joué la case : %s\n\n", messageRecu);
+        printf("Le serveur a joue la case : %s\n\n", messageRecu);
     }
 }
-
-/* ------------------------------------------------------------------ */
-/*  Programme principal                                                */
-/* ------------------------------------------------------------------ */
 
 int main(int argc, char *argv[])
 {
@@ -295,37 +231,36 @@ int main(int argc, char *argv[])
     int port;
     char messageRecu[LG_MESSAGE];
 
-    /* Le client doit connaître l'IP et le port du serveur */
+    // Verification des arguments (IP et port)
     if (argc != 3) {
         printf("USAGE : %s ip port\n", argv[0]);
-        printf("Exemple en local : %s 127.0.0.1 5000\n", argv[0]);
-        exit(EXIT_FAILURE);
+        printf("Exemple : %s 127.0.0.1 5000\n", argv[0]);
+        return 1;
     }
+
     port = atoi(argv[2]);
     if (port <= 0 || port > 65535) {
         fprintf(stderr, "Port invalide : %s\n", argv[2]);
-        exit(EXIT_FAILURE);
+        return 1;
     }
 
-    /* Connexion au serveur */
     descripteurSocket = connexion_serveur(argv[1], port);
-    if (descripteurSocket == -1)
-        exit(EXIT_FAILURE);
+    if (descripteurSocket == -1) {
+        return 1;
+    }
 
-    /* Attente du message "start" */
+    // Attente du top depart "start" envoye par le serveur
     printf("Attente du message \"start\" du serveur...\n");
-    if (recevoir_message(descripteurSocket, messageRecu, LG_MESSAGE) != 1
-        || strcmp(messageRecu, "start") != 0) {
-        fprintf(stderr, "Message \"start\" non reçu, arrêt du client.\n");
+    if (recevoir_message(descripteurSocket, messageRecu, LG_MESSAGE) != 1 || strcmp(messageRecu, "start") != 0) {
+        fprintf(stderr, "Message \"start\" non recu, arret du client.\n");
         close(descripteurSocket);
-        exit(EXIT_FAILURE);
+        return 1;
     }
     printf("La partie commence !\n");
 
     jouer(descripteurSocket);
 
-    /* On ferme le socket avant de quitter */
     close(descripteurSocket);
-    printf("Client terminé.\n");
+    printf("Client termine.\n");
     return 0;
 }
