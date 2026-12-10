@@ -91,6 +91,15 @@ compilés dans le même mode.
 ./client_V2 127.0.0.1 5000
 ```
 
+En V3, tout client qui se connecte en plus des deux joueurs devient **spectateur**
+(même programme `client_V3`) : il peut arriver à tout moment de la partie.
+
+```bash
+./serveur_V3                    # terminal 1
+./client_V3 127.0.0.1 5000      # terminaux 2 et 3 : joueur 1 puis joueur 2
+./client_V3 127.0.0.1 5000      # terminal 4 (et plus) : spectateur
+```
+
 Après chaque `git pull`, recompiler avant de relancer (sinon l'ancien exécutable tourne encore).
 
 ## Organigrammes
@@ -119,6 +128,7 @@ Les messages de chaque version sont détaillés dans son organigramme.
 | V0 | `start`, puis une case (`E3`) | une case (`B7`) |
 | V1 | `start`, puis `hit`/`miss`, puis `continue E3` ou `1wins` | une case (`B7`) ou `2wins` |
 | V2 | `joueur 1` ou `joueur 2`, `start`, puis `hit`/`miss` et `continue B7` ou `Xwins` relayés depuis l'adversaire | `hit`/`miss` (résultat du tir adverse), puis une case (`B7`) ou `Xwins` |
+| V3 | joueurs : comme en V2 ; spectateurs : `spectateur` (ou `complet`), l'historique, puis `tir N B7`, `resultat N hit`/`resultat N miss`, `Xwins` | joueurs : comme en V2 ; spectateurs : rien |
 
 En V1, après chaque tir du client, le serveur indique `hit` ou `miss` pour
 mettre à jour sa grille des tirs. Il envoie ensuite `continue E3` avec son
@@ -137,6 +147,15 @@ faux `wins` est une triche : le serveur envoie la victoire de l'adversaire aux d
 joueurs. Si un joueur se déconnecte, l'autre gagne. Le serveur ne connaît pas les
 bateaux : il ne peut pas vérifier qu'un `hit`/`miss` est vrai.
 
+En V3, les deux premiers clients jouent comme en V2 et les suivants sont spectateurs
+(10 au maximum, au-delà le serveur répond `complet` et ferme la connexion).
+Pendant qu'il attend un joueur, le serveur surveille aussi le socket d'écoute avec
+`select()` : un spectateur peut donc arriver à tout moment. Il reçoit `spectateur`,
+puis tout l'historique de la partie pour la rattraper, puis les événements en direct
+(`tir N B7` = le joueur N tire en B7, `resultat N hit` ou `resultat N miss`, et `Xwins`
+à la fin). Le spectateur n'envoie rien ; il affiche les grilles de tirs des deux joueurs.
+En fin de partie, le serveur ferme les sockets des joueurs et des spectateurs.
+
 ## Fonctionnement des versions
 
 | Version | Description | État |
@@ -144,7 +163,7 @@ bateaux : il ne peut pas vérifier qu'un `hit`/`miss` est vrai.
 | V0  | Le client (joueur 1) joue contre le serveur (joueur 2). Grille de tir seule, pas de règles ni de fin de partie. Le serveur ne s'arrête jamais. | Terminée |
 | V1  | Règles de la bataille navale : grille des bateaux + grille des tirs, fin de partie, messages `continue`, `1wins`, `2wins`. Placement manuel ou aléatoire côté client, aléatoire côté serveur. | Terminée |
 | V2  | Deux clients joueurs, le serveur est l'arbitre (1er connecté = joueur 1, 2e = joueur 2). Résultats `hit`/`miss` relayés, triche et déconnexion détectées. | Terminée |
-| V3  | V2 + clients supplémentaires spectateurs (observent sans jouer). | À faire |
+| V3  | V2 + clients supplémentaires spectateurs (observent sans jouer), acceptés à tout moment grâce à `select()`, avec historique de la partie. | Terminée |
 | V4  | V2 + plusieurs parties simultanées sur le même serveur. | À faire |
 | V34 | Fusion V3 + V4. | À faire |
 
@@ -163,8 +182,6 @@ bateaux : il ne peut pas vérifier qu'un `hit`/`miss` est vrai.
 
 - `organigramme_Vx.pdf` : organigramme des communications client/serveur
 - `BNN_client_Vx.c` et `BNN_serveur_Vx.c`, commentés
-
-Dépôt sur Moodle au plus tard le mardi 15 décembre à 13h.
 
 ## Tests réalisés
 
@@ -204,3 +221,14 @@ Dépôt sur Moodle au plus tard le mardi 15 décembre à 13h.
 - Abandon honnête (`2wins` envoyé par le joueur 1) relayé au joueur 2.
 - Déconnexion d'un joueur (avant ou après son résultat) : l'autre reçoit sa victoire.
 - Valgrind (deux clients et serveur) : 0 erreur, aucune fuite mémoire (seul le tampon de `printf` reste « still reachable » côté serveur, arrêté par Ctrl+C).
+
+### V3
+- Compilation sans avertissement (`-Wall -Wextra`) des deux programmes ; client en mode normal et en mode démo.
+- Partie complète avec 2 joueurs et 3 spectateurs (dont un arrivé en cours de partie) : les spectateurs voient les mêmes résultats que les joueurs (17 `hit` sur 17 en mode normal) et le même gagnant.
+- Spectateur arrivé en cours de partie : reçoit `spectateur`, l'historique exact (`tir 1 A1`, `resultat 1 miss`, `tir 2 B2`…), puis la suite en direct (scénario vérifié message par message).
+- 10 spectateurs acceptés, le 11e reçoit `complet`.
+- Spectateur qui part en cours de partie : détecté et retiré de la liste, la partie continue.
+- Triche d'un joueur : `Xwins` envoyé aux deux joueurs et à tous les spectateurs.
+- Plusieurs parties d'affilée : en fin de partie, tous les sockets sont fermés et le serveur attend 2 nouveaux joueurs.
+- Deux clients lancés dans la même seconde n'ont plus la même flotte (`srand(time(NULL) ^ getpid())`).
+- Valgrind (serveur et client spectateur) : 0 erreur, aucune fuite mémoire.
