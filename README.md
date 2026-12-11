@@ -100,6 +100,16 @@ En V3, tout client qui se connecte en plus des deux joueurs devient **spectateur
 ./client_V3 127.0.0.1 5000      # terminal 4 (et plus) : spectateur
 ```
 
+En V4, le serveur accepte plusieurs parties en même temps : les clients sont associés
+deux par deux dans l'ordre d'arrivée (1er + 2e = partie 1, 3e + 4e = partie 2…).
+
+```bash
+./serveur_V4                    # terminal 1
+./client_V4 127.0.0.1 5000      # terminaux 2 et 3 : partie 1
+./client_V4 127.0.0.1 5000      # terminaux 4 et 5 : partie 2
+ps -ef | grep serveur_V4        # 1 processus père + 1 processus fils par partie en cours
+```
+
 Après chaque `git pull`, recompiler avant de relancer (sinon l'ancien exécutable tourne encore).
 
 ## Organigrammes
@@ -129,6 +139,7 @@ Les messages de chaque version sont détaillés dans son organigramme.
 | V1 | `start`, puis `hit`/`miss`, puis `continue E3` ou `1wins` | une case (`B7`) ou `2wins` |
 | V2 | `joueur 1` ou `joueur 2`, `start`, puis `hit`/`miss` et `continue B7` ou `Xwins` relayés depuis l'adversaire | `hit`/`miss` (résultat du tir adverse), puis une case (`B7`) ou `Xwins` |
 | V3 | joueurs : comme en V2 ; spectateurs : `spectateur` (ou `complet`), l'historique, puis `tir N B7`, `resultat N hit`/`resultat N miss`, `Xwins` | joueurs : comme en V2 ; spectateurs : rien |
+| V4 | comme en V2 (le client ne sait pas que d'autres parties tournent en même temps) | comme en V2 |
 
 En V1, après chaque tir du client, le serveur indique `hit` ou `miss` pour
 mettre à jour sa grille des tirs. Il envoie ensuite `continue E3` avec son
@@ -156,6 +167,14 @@ puis tout l'historique de la partie pour la rattraper, puis les événements en 
 à la fin). Le spectateur n'envoie rien ; il affiche les grilles de tirs des deux joueurs.
 En fin de partie, le serveur ferme les sockets des joueurs et des spectateurs.
 
+En V4, chaque partie se déroule comme en V2, mais le serveur en gère plusieurs à la fois
+grâce à `fork()`. Le processus père accepte deux joueurs, leur envoie `joueur 1` et
+`joueur 2`, puis crée un processus fils. Le fils ferme le socket d'écoute, gère la partie
+et se termine par `exit(0)`. Le père ferme ses copies des deux sockets et attend aussitôt
+les deux joueurs suivants. Quand un fils se termine, le père reçoit le signal `SIGCHLD`
+et le récupère avec `waitpid()` : il ne reste pas de processus zombie. Chaque fils a sa
+propre copie des variables (grilles, numéro de partie), donc les parties ne se mélangent pas.
+
 ## Fonctionnement des versions
 
 | Version | Description | État |
@@ -164,7 +183,7 @@ En fin de partie, le serveur ferme les sockets des joueurs et des spectateurs.
 | V1  | Règles de la bataille navale : grille des bateaux + grille des tirs, fin de partie, messages `continue`, `1wins`, `2wins`. Placement manuel ou aléatoire côté client, aléatoire côté serveur. | Terminée |
 | V2  | Deux clients joueurs, le serveur est l'arbitre (1er connecté = joueur 1, 2e = joueur 2). Résultats `hit`/`miss` relayés, triche et déconnexion détectées. | Terminée |
 | V3  | V2 + clients supplémentaires spectateurs (observent sans jouer), acceptés à tout moment grâce à `select()`, avec historique de la partie. | Terminée |
-| V4  | V2 + plusieurs parties simultanées sur le même serveur. | À faire |
+| V4  | V2 + plusieurs parties simultanées sur le même serveur, un processus fils (`fork()`) par partie, fils récupérés avec `waitpid()` sur `SIGCHLD`. | Terminée |
 | V34 | Fusion V3 + V4. | À faire |
 
 ## Travail en équipe (rotation par jalons)
@@ -232,3 +251,12 @@ En fin de partie, le serveur ferme les sockets des joueurs et des spectateurs.
 - Plusieurs parties d'affilée : en fin de partie, tous les sockets sont fermés et le serveur attend 2 nouveaux joueurs.
 - Deux clients lancés dans la même seconde n'ont plus la même flotte (`srand(time(NULL) ^ getpid())`).
 - Valgrind (serveur et client spectateur) : 0 erreur, aucune fuite mémoire.
+
+### V4
+- Compilation sans avertissement (`-Wall -Wextra`) des deux programmes ; client en mode normal et en mode démo.
+- 3 parties lancées en même temps : pendant le jeu, `ps` montre 1 processus père et 3 processus fils.
+- Indépendance des parties : la partie 1 reste en pause 8 s au milieu d'un échange pendant que les parties 2 et 3 se jouent et se terminent avant elle.
+- Chaque partie se termine normalement (victoire `1wins` ou `2wins`) ; une triche ou une déconnexion n'arrête que la partie concernée.
+- Pas de processus zombie : après la fin des parties, plus aucun fils n'apparaît dans `ps`.
+- Le père continue d'accepter de nouvelles paires de joueurs après la fin des parties.
+- Valgrind (`--trace-children=yes`, père et 3 fils) : 0 erreur, aucune fuite mémoire.
